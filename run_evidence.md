@@ -1,8 +1,8 @@
 # Run evidence: watermark incremental load + Delta MERGE
-Generated 2026-12-18 12:06 by `python demo.py`. Engine: delta-rs (deltalake) 1.7.0. Lookback overlap: 0:10:00.
+Generated 2026-12-18 16:11 by `python demo.py`. Engine: delta-rs (deltalake) 1.7.0. Lookback overlap: 0:10:00.
 
 ## 1. Day 1 initial load (watermark extract + MERGE)
-- run `51c48f12` (incremental): window (1900-01-01 00:00:00, 2026-12-01 23:00:00], extracted=5, inserted=5, updated=0, watermark -> 2026-12-01 23:00:00
+- run `6c3a7a27` (incremental): window (1900-01-01 00:00:00, 2026-12-01 23:00:00], extracted=5, inserted=5, updated=0, watermark -> 2026-12-01 23:00:00
 ```
  order_id  customer_id  amount_usd status          updated_at         ingested_at
         1          100        25.0    NEW 2026-12-01 09:00:00 2026-12-01 23:00:00
@@ -15,19 +15,19 @@ Generated 2026-12-18 12:06 by `python demo.py`. Engine: delta-rs (deltalake) 1.7
 ## 2. Idempotency: run the same day twice
 | point | rows | distinct keys | content hash | delta version | watermark |
 |---|---|---|---|---|---|
-| after day-1 run #1 | 5 | 5 | `9fc9a4a50b51f2a9` | 1 | 2026-12-01 23:00:00 |
-| after day-1 run #2 (incremental rerun) | 5 | 5 | `9fc9a4a50b51f2a9` | 1 | 2026-12-01 23:00:00 |
-| after day-1 run #3 (explicit window rerun, backfill mode) | 5 | 5 | `9fc9a4a50b51f2a9` | 1 | 2026-12-01 23:00:00 |
+| after day-1 run #1 | 5 | 5 | `1de5940cdf74ae2d` | 1 | 2026-12-01 23:00:00 |
+| after day-1 run #2 (incremental rerun) | 5 | 5 | `1de5940cdf74ae2d` | 1 | 2026-12-01 23:00:00 |
+| after day-1 run #3 (explicit window rerun, backfill mode) | 5 | 5 | `1de5940cdf74ae2d` | 1 | 2026-12-01 23:00:00 |
 
-- run `8e817236` (incremental): window (2026-12-01 22:50:00, 2026-12-01 23:00:00], extracted=5, inserted=0, updated=0, watermark -> 2026-12-01 23:00:00
-- run `1a9801a1` (backfill): window [2026-12-01 00:00:00, 2026-12-02 00:00:00), extracted=5, inserted=0, updated=0, watermark -> 2026-12-02 00:00:00
+- run `22a69911` (incremental): window (2026-12-01 22:50:00, 2026-12-01 23:00:00], extracted=5, inserted=0, updated=0, watermark -> 2026-12-01 23:00:00
+- run `b03ab037` (backfill): window [2026-12-01 00:00:00, 2026-12-02 00:00:00), extracted=5, inserted=0, updated=0, watermark -> 2026-12-02 00:00:00
 
 **Result:** row count, content hash (all columns incl. `_run_id`) and Delta version identical across all three runs -> PASS. Run #2 re-read the 10-minute lookback overlap (5 rows) and matched them; run #3 re-read the whole day (5 rows). Both updated 0 rows, so no new table version was written.
 
 ## 3. Day 2: updated record, late-arriving record, stale out-of-order record
 Watermark before run: 2026-12-01 23:00:00. A naive extract on `updated_at > watermark` would return order_ids [2, 6] and silently **miss order 7** (updated_at 2026-12-01 08:00:00).
 Extracting on `ingested_at` instead:
-- run `d4a34725` (incremental): window (2026-12-01 22:50:00, 2026-12-02 23:00:00], extracted=7, inserted=2, updated=1, watermark -> 2026-12-02 23:00:00
+- run `3916a80c` (incremental): window (2026-12-01 22:50:00, 2026-12-02 23:00:00], extracted=7, inserted=2, updated=1, watermark -> 2026-12-02 23:00:00
 ```
  order_id  customer_id  amount_usd  status          updated_at         ingested_at
         2          101        40.0 SHIPPED 2026-12-02 10:00:00 2026-12-02 23:00:00
@@ -41,14 +41,14 @@ Extracting on `ingested_at` instead:
 **Reconciliation (after day 2):** target vs full recompute from source -> MATCH (7 rows, 0 duplicate keys)
 
 ## 4. Watermark saved only after success: crash between MERGE and watermark commit
-- run raised: `[2c80426b] simulated crash after MERGE, before watermark commit`
+- run raised: `[5e5d9d7c] simulated crash after MERGE, before watermark commit`
 - watermark before 2026-12-02 23:00:00, after failed run 2026-12-02 23:00:00 -> unchanged (PASS)
 | point | rows | distinct keys | content hash | delta version | watermark |
 |---|---|---|---|---|---|
-| after failed run (MERGE had committed) | 8 | 8 | `2897c81b7db92f77` | 3 | 2026-12-02 23:00:00 |
-| after recovery rerun | 8 | 8 | `2897c81b7db92f77` | 3 | 2026-12-03 23:00:00 |
+| after failed run (MERGE had committed) | 8 | 8 | `0d03f97d091d6e1b` | 3 | 2026-12-02 23:00:00 |
+| after recovery rerun | 8 | 8 | `0d03f97d091d6e1b` | 3 | 2026-12-03 23:00:00 |
 
-- run `9560b177` (incremental): window (2026-12-02 22:50:00, 2026-12-03 23:00:00], extracted=6, inserted=0, updated=0, watermark -> 2026-12-03 23:00:00
+- run `1a33d3d4` (incremental): window (2026-12-02 22:50:00, 2026-12-03 23:00:00], extracted=6, inserted=0, updated=0, watermark -> 2026-12-03 23:00:00
 
 **Result:** recovery rerun re-extracted the same rows and updated 0, inserted 0; content hash unchanged, no duplicates, watermark now advanced to 2026-12-03 23:00:00.
 **Reconciliation (after recovery):** target vs full recompute from source -> MATCH (8 rows, 0 duplicate keys)
@@ -75,12 +75,12 @@ Target after the bad days (amounts 10x too small):
 ```
 
 Bug fixed and deployed. Day 7 runs on v2 and also updates order 9, which was first loaded on a bad day:
-- run `18bf8621` (incremental): window (2026-12-06 22:50:00, 2026-12-07 23:00:00], extracted=3, inserted=1, updated=1, watermark -> 2026-12-07 23:00:00
+- run `154b33d6` (incremental): window (2026-12-06 22:50:00, 2026-12-07 23:00:00], extracted=3, inserted=1, updated=1, watermark -> 2026-12-07 23:00:00
 
 Backfill Dec 4, 5, 6 one day at a time (oldest first), MERGE in backfill mode (rewrite same version only if values differ):
-- run `413a2dc4` (backfill): window [2026-12-04 00:00:00, 2026-12-05 00:00:00), extracted=2, inserted=0, updated=1, watermark -> 2026-12-05 00:00:00
-- run `ce160292` (backfill): window [2026-12-05 00:00:00, 2026-12-06 00:00:00), extracted=2, inserted=0, updated=2, watermark -> 2026-12-06 00:00:00
-- run `dc330921` (backfill): window [2026-12-06 00:00:00, 2026-12-07 00:00:00), extracted=1, inserted=0, updated=1, watermark -> 2026-12-07 00:00:00
+- run `fbdc6be7` (backfill): window [2026-12-04 00:00:00, 2026-12-05 00:00:00), extracted=2, inserted=0, updated=1, watermark -> 2026-12-05 00:00:00
+- run `77328520` (backfill): window [2026-12-05 00:00:00, 2026-12-06 00:00:00), extracted=2, inserted=0, updated=2, watermark -> 2026-12-06 00:00:00
+- run `8bac3993` (backfill): window [2026-12-06 00:00:00, 2026-12-07 00:00:00), extracted=1, inserted=0, updated=1, watermark -> 2026-12-07 00:00:00
 ```
  order_id  customer_id  amount_usd  status          updated_at         ingested_at
         6          105        70.0 SHIPPED 2026-12-05 10:00:00 2026-12-05 23:00:00
@@ -97,29 +97,29 @@ Backfill Dec 4, 5, 6 one day at a time (oldest first), MERGE in backfill mode (r
 Rerun the whole backfill a second time (idempotency of the backfill itself):
 | point | rows | distinct keys | content hash | delta version | watermark |
 |---|---|---|---|---|---|
-| after backfill pass 1 | 13 | 13 | `9d4ec0d4a3dc709b` | 10 | 2026-12-07 23:00:00 |
-| after backfill pass 2 | 13 | 13 | `9d4ec0d4a3dc709b` | 10 | 2026-12-07 23:00:00 |
+| after backfill pass 1 | 13 | 13 | `54ccfd767b7d3edd` | 10 | 2026-12-07 23:00:00 |
+| after backfill pass 2 | 13 | 13 | `54ccfd767b7d3edd` | 10 | 2026-12-07 23:00:00 |
 
 **Result:** identical (PASS)
 
 ## 6. Control table (watermark log) and Delta history
 ```
                    job_name   run_id        mode           watermark  rows_extracted  rows_inserted  rows_updated  target_version
-         orders_incremental 51c48f12 incremental 2026-12-01 23:00:00               5              5             0               1
-         orders_incremental 8e817236 incremental 2026-12-01 23:00:00               5              0             0               1
-orders_incremental_backfill 1a9801a1    backfill 2026-12-02 00:00:00               5              0             0               1
-         orders_incremental d4a34725 incremental 2026-12-02 23:00:00               7              2             1               2
-         orders_incremental 9560b177 incremental 2026-12-03 23:00:00               6              0             0               3
-         orders_incremental 0f491507 incremental 2026-12-04 23:00:00               4              2             0               4
-         orders_incremental a03b57aa incremental 2026-12-05 23:00:00               4              1             1               5
-         orders_incremental c88242c9 incremental 2026-12-06 23:00:00               3              1             0               6
-         orders_incremental 18bf8621 incremental 2026-12-07 23:00:00               3              1             1               7
-orders_incremental_backfill 413a2dc4    backfill 2026-12-05 00:00:00               2              0             1               8
-orders_incremental_backfill ce160292    backfill 2026-12-06 00:00:00               2              0             2               9
-orders_incremental_backfill dc330921    backfill 2026-12-07 00:00:00               1              0             1              10
-orders_incremental_backfill deaf08d6    backfill 2026-12-05 00:00:00               2              0             0              10
-orders_incremental_backfill 4f9bb961    backfill 2026-12-06 00:00:00               2              0             0              10
-orders_incremental_backfill 6e1c701d    backfill 2026-12-07 00:00:00               1              0             0              10
+         orders_incremental 6c3a7a27 incremental 2026-12-01 23:00:00               5              5             0               1
+         orders_incremental 22a69911 incremental 2026-12-01 23:00:00               5              0             0               1
+orders_incremental_backfill b03ab037    backfill 2026-12-02 00:00:00               5              0             0               1
+         orders_incremental 3916a80c incremental 2026-12-02 23:00:00               7              2             1               2
+         orders_incremental 1a33d3d4 incremental 2026-12-03 23:00:00               6              0             0               3
+         orders_incremental ac741a16 incremental 2026-12-04 23:00:00               4              2             0               4
+         orders_incremental d6f28f24 incremental 2026-12-05 23:00:00               4              1             1               5
+         orders_incremental 840c941b incremental 2026-12-06 23:00:00               3              1             0               6
+         orders_incremental 154b33d6 incremental 2026-12-07 23:00:00               3              1             1               7
+orders_incremental_backfill fbdc6be7    backfill 2026-12-05 00:00:00               2              0             1               8
+orders_incremental_backfill 77328520    backfill 2026-12-06 00:00:00               2              0             2               9
+orders_incremental_backfill 8bac3993    backfill 2026-12-07 00:00:00               1              0             1              10
+orders_incremental_backfill 84bb91a4    backfill 2026-12-05 00:00:00               2              0             0              10
+orders_incremental_backfill bcbfc7e8    backfill 2026-12-06 00:00:00               2              0             0              10
+orders_incremental_backfill 2d57533d    backfill 2026-12-07 00:00:00               1              0             0              10
 ```
 The crashed run has no row: the watermark log only ever contains committed runs.
 

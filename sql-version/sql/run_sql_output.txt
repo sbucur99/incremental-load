@@ -1,0 +1,72 @@
+
+1-2. Day 1 load, then the same day run twice more
+  after run #1                               rows=5 keys=5 hash=f1f79427aecac986 watermark=2026-12-01 23:00:00
+  after run #2 (rerun)                       rows=5 keys=5 hash=f1f79427aecac986 watermark=2026-12-01 23:00:00
+  after run #3 (explicit day-1 window)       rows=5 keys=5 hash=f1f79427aecac986 watermark=2026-12-01 23:00:00
+  idempotent: PASS
+
+3. Day 2: update (2), late arrival (7, business time day 1), stale version (3)
+┌──────────┬─────────────┬───────────────┬─────────┬─────────────────────┬─────────────────────┐
+│ order_id │ customer_id │  amount_usd   │ status  │     updated_at      │     ingested_at     │
+│  int64   │    int64    │ decimal(12,2) │ varchar │      timestamp      │      timestamp      │
+├──────────┼─────────────┼───────────────┼─────────┼─────────────────────┼─────────────────────┤
+│        2 │         101 │         40.00 │ SHIPPED │ 2026-12-02 10:00:00 │ 2026-12-02 23:00:00 │
+│        3 │         102 │         15.00 │ NEW     │ 2026-12-01 11:00:00 │ 2026-12-01 23:00:00 │
+│        6 │         105 │         70.00 │ NEW     │ 2026-12-02 11:00:00 │ 2026-12-02 23:00:00 │
+│        7 │         106 │         12.00 │ NEW     │ 2026-12-01 08:00:00 │ 2026-12-02 23:00:00 │
+└──────────┴─────────────┴───────────────┴─────────┴─────────────────────┴─────────────────────┘
+
+  reconciliation after day 2: MATCH
+
+4. Crash after MERGE, before watermark (whole transaction rolls back)
+  before failed run                          rows=7 keys=7 hash=ad3bbff03b7da134 watermark=2026-12-02 23:00:00
+  run failed: Invalid Input Error: simulated crash after MERGE
+  after failed run                           rows=7 keys=7 hash=ad3bbff03b7da134 watermark=2026-12-02 23:00:00
+  MERGE and watermark both rolled back: PASS
+  after recovery rerun                       rows=8 keys=8 hash=d0f49e8b590403f7 watermark=2026-12-03 23:00:00
+  reconciliation after recovery: MATCH
+
+5. Bad days Dec 4-6 (amounts /1000), fix deployed Dec 7, then backfill
+  reconciliation before backfill (expected MISMATCH): MISMATCH (10 rows)
+  before backfill                            rows=13 keys=13 hash=0d15ccbef31a5894 watermark=2026-12-07 23:00:00
+  after backfill pass 1                      rows=13 keys=13 hash=8c918bc97b852e33 watermark=2026-12-07 23:00:00
+┌──────────┬─────────────┬───────────────┬─────────┬─────────────────────┬─────────────────────┐
+│ order_id │ customer_id │  amount_usd   │ status  │     updated_at      │     ingested_at     │
+│  int64   │    int64    │ decimal(12,2) │ varchar │      timestamp      │      timestamp      │
+├──────────┼─────────────┼───────────────┼─────────┼─────────────────────┼─────────────────────┤
+│        6 │         105 │         70.00 │ SHIPPED │ 2026-12-05 10:00:00 │ 2026-12-05 23:00:00 │
+│        9 │         108 │        100.00 │ SHIPPED │ 2026-12-07 09:00:00 │ 2026-12-07 23:00:00 │
+│       10 │         109 │         20.00 │ NEW     │ 2026-12-04 10:00:00 │ 2026-12-04 23:00:00 │
+│       11 │         110 │         33.00 │ NEW     │ 2026-12-05 09:00:00 │ 2026-12-05 23:00:00 │
+│       12 │         111 │          8.00 │ NEW     │ 2026-12-06 09:00:00 │ 2026-12-06 23:00:00 │
+│       13 │         112 │         41.00 │ NEW     │ 2026-12-07 10:00:00 │ 2026-12-07 23:00:00 │
+└──────────┴─────────────┴───────────────┴─────────┴─────────────────────┴─────────────────────┘
+
+  reconciliation after backfill: MATCH
+  incremental watermark unchanged: PASS
+  after backfill pass 2                      rows=13 keys=13 hash=8c918bc97b852e33 watermark=2026-12-07 23:00:00
+  backfill rerun identical: PASS
+
+6. Watermark log
+┌────────────────────┬─────────────────────┬─────────────────────┬─────────────────────┬────────────────┐
+│      job_name      │    window_start     │     window_end      │      watermark      │ rows_extracted │
+│      varchar       │      timestamp      │      timestamp      │      timestamp      │     int64      │
+├────────────────────┼─────────────────────┼─────────────────────┼─────────────────────┼────────────────┤
+│ orders_incremental │ 1899-12-31 23:50:00 │ 2026-12-01 23:00:00 │ 2026-12-01 23:00:00 │              5 │
+│ orders_incremental │ 2026-12-01 22:50:00 │ 2026-12-01 23:00:00 │ 2026-12-01 23:00:00 │              5 │
+│ orders_backfill    │ 2026-12-01 00:00:00 │ 2026-12-02 00:00:00 │ 2026-12-02 00:00:00 │              5 │
+│ orders_incremental │ 2026-12-01 22:50:00 │ 2026-12-02 23:00:00 │ 2026-12-02 23:00:00 │              7 │
+│ orders_incremental │ 2026-12-02 22:50:00 │ 2026-12-03 23:00:00 │ 2026-12-03 23:00:00 │              6 │
+│ orders_incremental │ 2026-12-03 22:50:00 │ 2026-12-04 23:00:00 │ 2026-12-04 23:00:00 │              4 │
+│ orders_incremental │ 2026-12-04 22:50:00 │ 2026-12-05 23:00:00 │ 2026-12-05 23:00:00 │              4 │
+│ orders_incremental │ 2026-12-05 22:50:00 │ 2026-12-06 23:00:00 │ 2026-12-06 23:00:00 │              3 │
+│ orders_incremental │ 2026-12-06 22:50:00 │ 2026-12-07 23:00:00 │ 2026-12-07 23:00:00 │              3 │
+│ orders_backfill    │ 2026-12-04 00:00:00 │ 2026-12-05 00:00:00 │ 2026-12-05 00:00:00 │              2 │
+│ orders_backfill    │ 2026-12-05 00:00:00 │ 2026-12-06 00:00:00 │ 2026-12-06 00:00:00 │              2 │
+│ orders_backfill    │ 2026-12-06 00:00:00 │ 2026-12-07 00:00:00 │ 2026-12-07 00:00:00 │              1 │
+│ orders_backfill    │ 2026-12-04 00:00:00 │ 2026-12-05 00:00:00 │ 2026-12-05 00:00:00 │              2 │
+│ orders_backfill    │ 2026-12-05 00:00:00 │ 2026-12-06 00:00:00 │ 2026-12-06 00:00:00 │              2 │
+│ orders_backfill    │ 2026-12-06 00:00:00 │ 2026-12-07 00:00:00 │ 2026-12-07 00:00:00 │              1 │
+└────────────────────┴─────────────────────┴─────────────────────┴─────────────────────┴────────────────┘
+  15 rows                                                                                     5 columns
+
